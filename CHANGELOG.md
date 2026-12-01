@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/chorrell/workflows/compare/v1.6.0...v1.7.0) (2026-12-01)
+
+
+### Features
+
+* let dependabot-automerge accept a comma-separated list of groups ([#27](https://github.com/chorrell/workflows/issues/27)) ([cec4a8f](https://github.com/chorrell/workflows/commit/cec4a8f7e9c3fa063c3f4108d28ca96f5f406d05))
+
 ## [1.6.0](https://github.com/chorrell/workflows/compare/v1.5.3...v1.6.0) (2026-11-02)
 
 
