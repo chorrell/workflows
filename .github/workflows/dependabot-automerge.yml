@@ -1,5 +1,5 @@
-# Reusable Dependabot auto-merge. On a Dependabot PR for the given group whose
-# updates are all minor or patch, it enables auto-merge; GitHub squash-merges
+# Reusable Dependabot auto-merge. On a Dependabot PR for one of the given groups
+# whose updates are all minor or patch, it enables auto-merge; GitHub squash-merges
 # the PR once the required checks pass. Other PRs (majors, other groups,
 # security updates) are left for review.
 #
@@ -14,7 +14,9 @@ on:
   workflow_call:
     inputs:
       dependency-group:
-        description: Dependabot group (or multi-ecosystem group) whose PRs may auto-merge
+        description: >-
+          Comma-separated Dependabot groups (or multi-ecosystem groups) whose PRs
+          may auto-merge, e.g. "tooling,monthly-batch"
         type: string
         default: tooling
       app-client-id:
@@ -52,11 +54,31 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      - name: Check eligibility
+        id: check
+        env:
+          ALLOWED_GROUPS: ${{ inputs.dependency-group }}
+          GROUP: ${{ steps.metadata.outputs.dependency-group }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+        # Exact match against each listed group; an ungrouped PR (empty GROUP)
+        # never matches.
+        run: |
+          eligible=false
+          case "$UPDATE_TYPE" in
+            version-update:semver-minor | version-update:semver-patch)
+              IFS=',' read -ra allowed <<<"$ALLOWED_GROUPS"
+              for g in "${allowed[@]}"; do
+                g="${g//[[:space:]]/}"
+                if [[ -n "$g" && "$g" == "$GROUP" ]]; then
+                  eligible=true
+                fi
+              done
+              ;;
+          esac
+          echo "eligible=$eligible" >>"$GITHUB_OUTPUT"
+
       - name: Enable auto-merge
-        if: >-
-          steps.metadata.outputs.dependency-group == inputs.dependency-group &&
-          (steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
-           steps.metadata.outputs.update-type == 'version-update:semver-patch')
+        if: steps.check.outputs.eligible == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
@@ -66,10 +88,7 @@ jobs:
         run: gh pr merge --auto --squash "$PR_URL" || gh pr merge --squash "$PR_URL"
 
       - name: Explain skip
-        if: >-
-          !(steps.metadata.outputs.dependency-group == inputs.dependency-group &&
-            (steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
-             steps.metadata.outputs.update-type == 'version-update:semver-patch'))
+        if: steps.check.outputs.eligible != 'true'
         env:
           GROUP: ${{ steps.metadata.outputs.dependency-group }}
           UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}

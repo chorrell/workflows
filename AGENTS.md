@@ -21,7 +21,7 @@ zizmor .github/
 .github/workflows/docker-publish.yml # Reusable: Docker build/test, push to Docker Hub + GHCR with attestations
 .github/workflows/zizmor.yml         # Reusable: zizmor audit of the caller's workflows
 .github/workflows/pre-commit.yml     # Reusable: run the caller's pre-commit hooks on all files with prek (input: skip)
-.github/workflows/dependabot-automerge.yml # Reusable: auto-merge minor/patch Dependabot PRs for one group
+.github/workflows/dependabot-automerge.yml # Reusable: auto-merge minor/patch Dependabot PRs for listed groups
 .github/workflows/terraform-validate.yml   # Reusable: terraform fmt/init/validate + tflint for one root module
 .github/workflows/scheduled-failure-issue.yml # Reusable: open/close an issue when a scheduled run fails/recovers
 .github/workflows/ci.yml             # Self-test: calls the reusable workflows on this repo

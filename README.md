@@ -13,7 +13,7 @@ updating an action happens in one place.
 | [`docker-publish.yml`](.github/workflows/docker-publish.yml) | Build and test a Docker image; on the default branch, push it to Docker Hub and GHCR with provenance attestations | `image-name`, `test-command` (required); `test-platforms`, `platforms`, `context`, `build-args`, `tags`, `publish` |
 | [`zizmor.yml`](.github/workflows/zizmor.yml) | Audit the repository's GitHub Actions workflows with zizmor | none |
 | [`pre-commit.yml`](.github/workflows/pre-commit.yml) | Run every hook in the caller's `.pre-commit-config.yaml` on all files, with prek | `skip` (comma-separated hook ids) |
-| [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Enable auto-merge on Dependabot PRs for one group when every update is minor or patch | `dependency-group` (default `tooling`), `app-client-id`; secret `APP_PRIVATE_KEY` |
+| [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Enable auto-merge on Dependabot PRs for the listed groups when every update is minor or patch | `dependency-group` (comma-separated; default `tooling`), `app-client-id`; secret `APP_PRIVATE_KEY` |
 | [`scheduled-failure-issue.yml`](.github/workflows/scheduled-failure-issue.yml) | Open an issue assigned to the owner when a scheduled run fails; close it on the next scheduled success | `failed` (required), `assignee` (default: repository owner) |
 | [`terraform-validate.yml`](.github/workflows/terraform-validate.yml) | `terraform fmt`, `init` (no backend), `validate` and `tflint` for one root module | `working-directory` (default `.`), `terraform-version` (default: the version in [`.github/terraform/Dockerfile`](.github/terraform/Dockerfile)), `tflint-version` (default: the version in [`.github/tflint/Dockerfile`](.github/tflint/Dockerfile)), `lockfile-readonly` (default `false`), `validate-env` (JSON object) |
 
@@ -157,7 +157,8 @@ SHA-pinned `j178/prek-action` (`prek-version: latest-known`), so Dependabot's
 update of that action also upgrades prek.
 
 `dependabot-automerge.yml` enables auto-merge on a Dependabot PR when the PR
-belongs to `dependency-group` and every update in it is minor or patch. GitHub
+belongs to one of the groups in `dependency-group` (comma-separated) and every
+update in it is minor or patch. GitHub
 then squash-merges it once the required checks pass, so the repository needs a
 required check that exercises the update (`pre-commit / pre-commit` for hooks).
 Majors, other groups and security updates are left for review.
@@ -181,6 +182,16 @@ jobs:
       contents: write
       pull-requests: write
     uses: chorrell/workflows/.github/workflows/dependabot-automerge.yml@v1
+```
+
+To auto-merge other groups too, list them. Each group needs required checks
+that exercise its updates (the test suite for library bumps, not just lint),
+because the merge happens as soon as the required checks pass:
+
+```yaml
+    uses: chorrell/workflows/.github/workflows/dependabot-automerge.yml@v1
+    with:
+      dependency-group: tooling,monthly-batch
 ```
 
 A merge made with `GITHUB_TOKEN` does not trigger `push` workflows. A
