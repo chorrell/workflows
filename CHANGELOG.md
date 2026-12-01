@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/chorrell/workflows/compare/v1.7.0...v1.8.0) (2026-12-01)
+
+
+### Features
+
+* add terraform-plan-guard for auto-merged Dependabot PRs ([#29](https://github.com/chorrell/workflows/issues/29)) ([af7785f](https://github.com/chorrell/workflows/commit/af7785fbbe402909267a33c7ea65a337e3d1c891))
+
 ## [1.7.0](https://github.com/chorrell/workflows/compare/v1.6.0...v1.7.0) (2026-12-01)
 
 
