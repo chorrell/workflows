@@ -14,6 +14,7 @@ updating an action happens in one place.
 | [`zizmor.yml`](.github/workflows/zizmor.yml) | Audit the repository's GitHub Actions workflows with zizmor | none |
 | [`pre-commit.yml`](.github/workflows/pre-commit.yml) | Run every hook in the caller's `.pre-commit-config.yaml` on all files, with prek | `skip` (comma-separated hook ids) |
 | [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Enable auto-merge on Dependabot PRs for the listed groups when every update is minor or patch | `dependency-group` (comma-separated; default `tooling`), `app-client-id`; secret `APP_PRIVATE_KEY` |
+| [`terraform-plan-guard.yml`](.github/workflows/terraform-plan-guard.yml) | Required check for Dependabot PRs in repos that apply on merge: passes only when every HCP Terraform plan has no changes | `status-prefix` (default `Terraform Cloud/`), `timeout-minutes` (default 20) |
 | [`scheduled-failure-issue.yml`](.github/workflows/scheduled-failure-issue.yml) | Open an issue assigned to the owner when a scheduled run fails; close it on the next scheduled success | `failed` (required), `assignee` (default: repository owner) |
 | [`terraform-validate.yml`](.github/workflows/terraform-validate.yml) | `terraform fmt`, `init` (no backend), `validate` and `tflint` for one root module | `working-directory` (default `.`), `terraform-version` (default: the version in [`.github/terraform/Dockerfile`](.github/terraform/Dockerfile)), `tflint-version` (default: the version in [`.github/tflint/Dockerfile`](.github/tflint/Dockerfile)), `lockfile-readonly` (default `false`), `validate-env` (JSON object) |
 
@@ -199,6 +200,36 @@ repository that publishes or deploys on pushes to `main` should not call this
 workflow, or should pass a GitHub App to merge as: `app-client-id` and an
 `APP_PRIVATE_KEY` *Dependabot* secret (Dependabot runs can't read Actions
 secrets).
+
+### terraform-plan-guard
+
+In a repository whose HCP Terraform workspaces apply on merge, an auto-merged
+Dependabot provider bump would apply without anyone reading the plan.
+`terraform-plan-guard.yml` waits for the `Terraform Cloud/...` statuses on a
+Dependabot PR and passes only when every workspace reports "Terraform plan has
+no changes" or "Run not triggered". A plan with changes, or one that errors,
+fails it. Make `terraform-plan-guard / guard` a required check, then add the
+Terraform group to `dependency-group` in the auto-merge stub. Non-Dependabot
+PRs skip the job, which satisfies the required check.
+
+```yaml
+name: terraform-plan-guard
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform-plan-guard:
+    permissions:
+      statuses: read
+    uses: chorrell/workflows/.github/workflows/terraform-plan-guard.yml@v1
+```
+
+A Dependabot PR whose plan has changes is left with a failed check. Read the
+plan in HCP Terraform, then merge it with the admin bypass.
 
 ### scheduled-failure-issue
 

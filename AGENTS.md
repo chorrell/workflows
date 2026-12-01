@@ -24,6 +24,7 @@ zizmor .github/
 .github/workflows/dependabot-automerge.yml # Reusable: auto-merge minor/patch Dependabot PRs for listed groups
 .github/workflows/terraform-validate.yml   # Reusable: terraform fmt/init/validate + tflint for one root module
 .github/workflows/scheduled-failure-issue.yml # Reusable: open/close an issue when a scheduled run fails/recovers
+.github/workflows/terraform-plan-guard.yml  # Reusable: required check that HCP Terraform plans on Dependabot PRs have no changes
 .github/workflows/ci.yml             # Self-test: calls the reusable workflows on this repo
 .github/workflows/release.yml        # release-please: release PR, vX.Y.Z tags and Releases, moves the major tag
 release-please-config.json           # release-please settings (simple release type, v-prefixed tags)

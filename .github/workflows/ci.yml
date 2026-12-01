@@ -28,6 +28,15 @@ jobs:
       contents: write
       pull-requests: write
     uses: $/.github/workflows/dependabot-automerge.yml
+  terraform-plan-guard:
+    # No HCP Terraform here: checks the plumbing (permissions, API call) only
+    permissions:
+      statuses: read
+    uses: $/.github/workflows/terraform-plan-guard.yml
+    with:
+      timeout-minutes: 0
+      require-statuses: false
+      only-dependabot: false
   shell-lint:
     uses: $/.github/workflows/shell-lint.yml
   shell-lint-paths:

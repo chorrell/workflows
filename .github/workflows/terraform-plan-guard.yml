@@ -1,0 +1,93 @@
+---
+# Reusable guard for auto-merged Dependabot PRs in repositories whose HCP
+# Terraform workspaces apply on merge. It waits for the "Terraform Cloud/..."
+# commit statuses on the PR's head commit to finish, then passes only if every
+# workspace reports "Terraform plan has no changes" or "Run not triggered".
+# Any plan with changes, or one that errors, fails the job.
+#
+# Make its check (`<caller job> / guard`) a required status check. Auto-merge
+# then waits for it, so a provider bump that would change real resources is
+# left for review instead of being applied unseen. Non-Dependabot PRs skip the
+# job, and a skipped job satisfies a required check.
+#
+# The caller's job must grant: statuses: read.
+name: terraform-plan-guard
+
+on:
+  workflow_call:
+    inputs:
+      status-prefix:
+        description: Prefix of the commit status contexts HCP Terraform posts
+        type: string
+        default: "Terraform Cloud/"
+      timeout-minutes:
+        description: How long to wait for the plans before failing (at most 35; the job times out at 40)
+        type: number
+        default: 20
+      require-statuses:
+        description: Fail if no matching status appears before the timeout. Only the self-test turns this off.
+        type: boolean
+        default: true
+      only-dependabot:
+        description: Skip PRs not opened by Dependabot. Only the self-test turns this off.
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  guard:
+    name: guard
+    if: >-
+      github.event_name == 'pull_request' &&
+      (!inputs.only-dependabot || github.event.pull_request.user.login == 'dependabot[bot]')
+    runs-on: ubuntu-slim
+    timeout-minutes: 40
+    permissions:
+      statuses: read
+    steps:
+      - name: Wait for no-change Terraform plans
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          PREFIX: ${{ inputs.status-prefix }}
+          TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+          REQUIRE_STATUSES: ${{ inputs.require-statuses }}
+        # Statuses can arrive a few at a time, so a result counts only once two
+        # polls in a row see the same finished set.
+        run: |
+          deadline=$((SECONDS + TIMEOUT_MINUTES * 60))
+          previous=""
+          while :; do
+            current=$(gh api "repos/${REPO}/commits/${SHA}/status" --jq \
+              '.statuses[] | select(.context | startswith($ENV.PREFIX)) | [.state, .context, .description] | @tsv' |
+              sort)
+            if [[ -n "$current" ]] && ! grep -q '^pending' <<<"$current"; then
+              if [[ "$current" == "$previous" ]]; then
+                echo "$current"
+                bad=$(awk -F'\t' '!($1 == "success" && ($3 ~ /has no changes/ || $3 ~ /Run not triggered/))' <<<"$current")
+                if [[ -n "$bad" ]]; then
+                  while IFS=$'\t' read -r state context description; do
+                    echo "::error::${context}: ${description} (${state})"
+                  done <<<"$bad"
+                  echo "::error::A Terraform plan has changes or failed; review it in HCP Terraform before merging."
+                  exit 1
+                fi
+                echo "::notice::Every Terraform plan has no changes."
+                exit 0
+              fi
+              previous="$current"
+            else
+              previous=""
+            fi
+            if ((SECONDS >= deadline)); then
+              if [[ -z "$current" && "$REQUIRE_STATUSES" != "true" ]]; then
+                echo "::notice::No '${PREFIX}' statuses; nothing to check."
+                exit 0
+              fi
+              echo "::error::Timed out waiting for '${PREFIX}' statuses to finish."
+              exit 1
+            fi
+            sleep 20
+          done
