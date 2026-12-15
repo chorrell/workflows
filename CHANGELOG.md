@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/chorrell/workflows/compare/v1.8.0...v1.9.0) (2026-12-15)
+
+
+### Features
+
+* add reusable OpenTaco plan/apply and drift workflows ([#31](https://github.com/chorrell/workflows/issues/31)) ([9cff2a6](https://github.com/chorrell/workflows/commit/9cff2a6126dcacf9c51a47e4995e5394bdb3f8fe))
+
 ## [1.8.0](https://github.com/chorrell/workflows/compare/v1.7.0...v1.8.0) (2026-12-01)
 
 
