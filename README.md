@@ -156,8 +156,8 @@ called job's check is always prefixed with the caller's job id.
 `opentaco.yml` runs [OpenTaco](https://opentaco.dev) (formerly Digger) in
 backendless mode: a PR gets a plan comment for each Terraform project it
 changes, and merging the PR applies them. The calling repository keeps its
-`digger.yml`, its state backend configuration, and any plan guard script that
-`digger.yml` runs. Its check reports as `<job id> / OpenTaco`.
+`digger.yml`, its state backend configuration, and its policies. Its check
+reports as `<job id> / OpenTaco`.
 
 ```yaml
 name: opentaco
@@ -228,6 +228,32 @@ as `run`, and add a gate job:
           RESULT: ${{ needs.run.result }}
         run: test "$RESULT" = success
 ```
+
+`plan-guard.sh` is on the `PATH` for `digger.yml` to run, after the plan step and
+before the apply step:
+
+```yaml
+    plan:
+      steps:
+        - init
+        - plan
+        - run: plan-guard.sh "$DIGGER_PLANFILE"
+    apply:
+      steps:
+        - init
+        - run: plan-guard.sh --fresh
+        - apply
+```
+
+It checks each plan against the calling repository's Conftest policies in
+`policy/` (and `policy/data/`), and fails a Dependabot PR whose plan has changes.
+Before an apply it also refuses empty state and backs the state up to `backups/`
+in the same bucket. Its
+[header](.github/actions/opentaco/bin/plan-guard.sh) has the details.
+
+With that guard in place, the PR gets one summary comment with a row of counts
+for each project, updated on every push and after the apply. Plan comments from
+earlier pushes are marked outdated whether or not the guard is used.
 
 `opentaco-drift.yml` takes the same inputs and secrets. It never applies. It
 opens or updates one issue per drifted project, and fails if a project can't be
