@@ -95,6 +95,13 @@ runs:
           ln -sf digger-cli "${dir}/digger"
         fi
 
+    # plan-guard.sh for the caller's digger.yml, and the PR comment script it and the last step use
+    - name: Install the plan guard
+      shell: bash
+      run: |
+        sudo install -m 755 "${GITHUB_ACTION_PATH}"/bin/*.sh /usr/local/bin/
+        date -u +%Y-%m-%dT%H:%M:%SZ > "${RUNNER_TEMP}/opentaco-started"
+
     # Last before OpenTaco, so the steps above never see the caller's credentials.
     - name: Export the caller's environment
       shell: bash
@@ -106,6 +113,7 @@ runs:
     # Checks out the calling repository itself. On an open PR it plans each project the PR changes and comments the
     # plans; when the PR merges it applies those projects. A PR closed without merging does nothing.
     - name: OpenTaco
+      id: opentaco
       uses: diggerhq/digger@46af362b7c55047899dfa0cbc29f746d29f3daf0  # v0.6.157
       with:
         mode: ${{ inputs.mode == 'drift' && 'drift-detection' || '' }}
@@ -134,3 +142,14 @@ runs:
         # apply after merge, which has already been reviewed. Drift only reports, so it needs no guard.
         PLAN_GUARD_NO_CHANGES: ${{ inputs.mode == 'run' && github.event.action != 'closed' && github.event.pull_request.user.login == 'dependabot[bot]' }}
         PLAN_GUARD_SKIP: ${{ inputs.mode == 'drift' }}
+
+    # OpenTaco without its backend leaves every push's plan comment showing. Not for a PR closed without merging.
+    - name: Summarize on the PR
+      if: >-
+        !cancelled() && inputs.mode == 'run' && steps.opentaco.outcome != 'skipped' &&
+        (github.event.action != 'closed' || github.event.pull_request.merged)
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        OPENTACO_OUTCOME: ${{ steps.opentaco.outcome }}
+      run: opentaco-comments.sh finish

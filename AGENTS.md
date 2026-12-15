@@ -84,5 +84,9 @@ tests/fixtures/                      # Self-test inputs (example.sh for shell-li
   pin's version comment. Conftest's version and checksum there aren't tracked by Dependabot at all.
 - `opentaco.yml` and `opentaco-drift.yml` declare no `permissions`, so their jobs get what the caller's job grants.
   Declaring `id-token: write`, which only OIDC callers need, would make every other caller's run fail to start.
+- `bin/opentaco-comments.sh` finds OpenTaco's plan comments by the text `Digger run report at`, which is hardcoded in
+  OpenTaco. If a version bump changes it, old plans stop being hidden, and nothing fails.
+- `bin/plan-guard.sh` posts the summary comment itself, after the first project, because OpenTaco runs the guard before
+  it comments the plan. Posting it only at the end would put it below the plans.
 - The self-test never runs OpenTaco's apply: `ci.yml` doesn't trigger on `closed`. Check changes that affect applies
   in a calling repository.
