@@ -71,3 +71,47 @@ jobs:
       working-directory: tests/fixtures/terraform
       lockfile-readonly: true
       validate-env: '{"TF_IN_AUTOMATION": "1"}'
+  opentaco:
+    # Plans tests/fixtures/opentaco and comments the plan, when the PR changes it
+    # or the workflow. OpenTaco acts only on PRs.
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      issues: write  # plan comments
+      pull-requests: write  # plan comments
+      statuses: write  # digger/plan status
+    uses: $/.github/workflows/opentaco.yml
+    with:
+      config-file: tests/fixtures/opentaco/digger.yml
+      env: |
+        TF_VAR_plain=a=b c
+        TF_VAR_create=true
+    secrets:
+      # Nothing real: the fixture's state is local
+      R2_STATE_ACCESS_KEY_ID: fixture-key-id
+      R2_STATE_SECRET_ACCESS_KEY: fixture-key
+      R2_STATE_ENDPOINT: https://fixture.invalid
+      SECRET_ENV: |
+        TF_VAR_secret=fixture-100%-value
+  opentaco-drift:
+    # The fixture has nothing to drift, so this opens no issue
+    permissions:
+      contents: read
+      issues: write  # drift issues
+    uses: $/.github/workflows/opentaco-drift.yml
+    with:
+      config-file: tests/fixtures/opentaco/digger.yml
+      env: |
+        TF_VAR_plain=a=b c
+        TF_VAR_create=false
+    secrets:
+      R2_STATE_ACCESS_KEY_ID: fixture-key-id
+      R2_STATE_SECRET_ACCESS_KEY: fixture-key
+      R2_STATE_ENDPOINT: https://fixture.invalid
+      SECRET_ENV: |
+        TF_VAR_secret=fixture-100%-value
+  schedule-keepalive:
+    # Re-enables this workflow, which is already enabled
+    permissions:
+      actions: write
+    uses: $/.github/workflows/schedule-keepalive.yml

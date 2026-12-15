@@ -1,0 +1,136 @@
+# Internal to opentaco.yml and opentaco-drift.yml, which call it as $/.github/actions/opentaco. Other repositories
+# should call those workflows instead. It holds every version both need, and runs OpenTaco (formerly Digger) in
+# backendless mode: no orchestrator or GitHub App.
+name: opentaco
+description: Install Terraform and OpenTaco, then plan, apply or detect drift in backendless mode
+
+inputs:
+  mode:
+    description: run (plan an open PR, apply a merged one) or drift (plan every project, open an issue on drift)
+    required: true
+  config-file:
+    description: Path of the OpenTaco config. Empty uses digger.yml at the repository root.
+    default: ""
+  terraform-version:
+    description: Terraform version. Empty uses the exact version in this repository's .github/terraform/Dockerfile.
+    default: ""
+  env:
+    description: NAME=value lines exported to Terraform and digger.yml's steps
+    default: ""
+  secret-env:
+    description: The same, for secrets. Each value is masked in the logs.
+    default: ""
+  r2-access-key-id:
+    description: R2 access key ID for the state bucket
+    required: true
+  r2-secret-access-key:
+    description: R2 secret access key for the state bucket
+    required: true
+  r2-endpoint:
+    description: R2 S3 endpoint
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Both versions come from this repository at the running commit: Terraform's default from the Dockerfile that
+    # terraform-validate.yml uses, OpenTaco's from the version comment on the action pin at the end of this file.
+    - name: Read versions
+      id: versions
+      shell: bash
+      run: |
+        terraform=$(sed -n 's|^FROM hashicorp/terraform:\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)@sha256:[0-9a-f]\{64\}$|\1|p' \
+          "${GITHUB_ACTION_PATH}/../../terraform/Dockerfile")
+        opentaco=$(sed -n 's|^ *uses: diggerhq/digger@[0-9a-f]\{40\} *# \(v[0-9][0-9.]*\)$|\1|p' \
+          "${GITHUB_ACTION_PATH}/action.yml")
+        if [[ -z "$terraform" || -z "$opentaco" ]]; then
+          echo "::error::Could not read the Terraform (${terraform:-missing}) or OpenTaco (${opentaco:-missing}) version"
+          exit 1
+        fi
+        echo "Default Terraform ${terraform}, OpenTaco ${opentaco}"
+        echo "terraform=${terraform}" >> "$GITHUB_OUTPUT"
+        echo "opentaco=${opentaco}" >> "$GITHUB_OUTPUT"
+
+    # The OpenTaco action can install Terraform itself, but without checking the download. The wrapper is off because
+    # OpenTaco reads terraform's own output.
+    - name: Set up Terraform
+      uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e  # v4.0.1
+      with:
+        terraform_version: ${{ inputs.terraform-version || steps.versions.outputs.terraform }}
+        terraform_wrapper: false
+
+    # For the caller's plan guard, which drift detection skips.
+    - name: Install Conftest
+      if: inputs.mode == 'run'
+      shell: bash
+      env:
+        CONFTEST_VERSION: 0.71.1
+        CONFTEST_SHA256: c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985
+      run: |
+        archive="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+        curl -fsSL --retry 3 -o "${RUNNER_TEMP}/${archive}" \
+          "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/${archive}"
+        echo "${CONFTEST_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
+        sudo tar -xzf "${RUNNER_TEMP}/${archive}" -C /usr/local/bin conftest
+
+    # Pinned to a commit, the OpenTaco action builds its CLI from source on every run (about 3 minutes). This installs
+    # the release's prebuilt binary instead, and local-dev-mode below runs it. When Dependabot bumps the action, this
+    # checksum fails until OPENTACO_SHA256 is updated to the new release's digger-cli-Linux-X64.
+    - name: Install OpenTaco CLI
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        OPENTACO_VERSION: ${{ steps.versions.outputs.opentaco }}
+        OPENTACO_SHA256: 2079330de05f4a3a552ec608ea01096cd6c53c154985791deb861f99d8f1862e
+      run: |
+        dir="${RUNNER_TEMP}/opentaco"
+        mkdir -p "$dir"
+        curl -fsSL --retry 3 -o "${dir}/digger-cli" \
+          "https://github.com/diggerhq/digger/releases/download/${OPENTACO_VERSION}/digger-cli-Linux-X64"
+        echo "${OPENTACO_SHA256}  ${dir}/digger-cli" | sha256sum -c -
+        chmod +x "${dir}/digger-cli"
+        if [[ "$MODE" == "drift" ]]; then
+          install -m 755 "${GITHUB_ACTION_PATH}/drift-wrapper.sh" "${dir}/digger"
+        else
+          ln -sf digger-cli "${dir}/digger"
+        fi
+
+    # Last before OpenTaco, so the steps above never see the caller's credentials.
+    - name: Export the caller's environment
+      shell: bash
+      env:
+        PLAIN_ENV: ${{ inputs.env }}
+        SECRET_ENV: ${{ inputs.secret-env }}
+      run: '"${GITHUB_ACTION_PATH}/export-env.sh"'
+
+    # Checks out the calling repository itself. On an open PR it plans each project the PR changes and comments the
+    # plans; when the PR merges it applies those projects. A PR closed without merging does nothing.
+    - name: OpenTaco
+      uses: diggerhq/digger@46af362b7c55047899dfa0cbc29f746d29f3daf0  # v0.6.157
+      with:
+        mode: ${{ inputs.mode == 'drift' && 'drift-detection' || '' }}
+        digger-filename: ${{ inputs.config-file }}
+        no-backend: true
+        # Backendless locking would otherwise look for AWS credentials and DynamoDB at startup and exit without them.
+        # digger.yml's pr_locks: false only takes effect later.
+        disable-locking: true
+        setup-terraform: false
+        # Run the CLI installed above rather than building one. The path must be absolute and hold `digger`.
+        local-dev-mode: true
+        local-dev-cli-path: ${{ runner.temp }}/opentaco
+      env:
+        GITHUB_CONTEXT: ${{ toJson(github) }}
+        # OpenTaco's own token, for comments, statuses and issues in the calling repository.
+        GITHUB_TOKEN: ${{ github.token }}
+        INPUT_DRIFT_GITHUB_ISSUES: ${{ inputs.mode == 'drift' && 'true' || '' }}
+        TF_IN_AUTOMATION: "true"
+        # v0.6.157 reads this only after digger.yml loads, so callers also set telemetry: false there.
+        TELEMETRY: "false"
+        AWS_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.r2-secret-access-key }}
+        # Terraform's s3 backend reads its endpoint from here.
+        AWS_ENDPOINT_URL_S3: ${{ inputs.r2-endpoint }}
+        # For the caller's plan guard. Dependabot PRs auto-merge, so their plans must have no changes. Not on the
+        # apply after merge, which has already been reviewed. Drift only reports, so it needs no guard.
+        PLAN_GUARD_NO_CHANGES: ${{ inputs.mode == 'run' && github.event.action != 'closed' && github.event.pull_request.user.login == 'dependabot[bot]' }}
+        PLAN_GUARD_SKIP: ${{ inputs.mode == 'drift' }}

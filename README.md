@@ -17,6 +17,9 @@ updating an action happens in one place.
 | [`terraform-plan-guard.yml`](.github/workflows/terraform-plan-guard.yml) | Required check for Dependabot PRs in repos that apply on merge: passes only when every HCP Terraform plan has no changes | `status-prefix` (default `Terraform Cloud/`), `timeout-minutes` (default 20) |
 | [`scheduled-failure-issue.yml`](.github/workflows/scheduled-failure-issue.yml) | Open an issue assigned to the owner when a scheduled run fails; close it on the next scheduled success | `failed` (required), `assignee` (default: repository owner) |
 | [`terraform-validate.yml`](.github/workflows/terraform-validate.yml) | `terraform fmt`, `init` (no backend), `validate` and `tflint` for one root module | `working-directory` (default `.`), `terraform-version` (default: the version in [`.github/terraform/Dockerfile`](.github/terraform/Dockerfile)), `tflint-version` (default: the version in [`.github/tflint/Dockerfile`](.github/tflint/Dockerfile)), `lockfile-readonly` (default `false`), `validate-env` (JSON object) |
+| [`opentaco.yml`](.github/workflows/opentaco.yml) | Plan Terraform on PRs and apply on merge with OpenTaco, with state in Cloudflare R2 | `env`, `app-token-env`, `config-file`, `terraform-version`; secrets `R2_STATE_ACCESS_KEY_ID`, `R2_STATE_SECRET_ACCESS_KEY`, `R2_STATE_ENDPOINT` (required), `SECRET_ENV`, `APP_CLIENT_ID`, `APP_PRIVATE_KEY` |
+| [`opentaco-drift.yml`](.github/workflows/opentaco-drift.yml) | Plan every OpenTaco project and open an issue for each one that has drifted | same as `opentaco.yml` |
+| [`schedule-keepalive.yml`](.github/workflows/schedule-keepalive.yml) | Stop GitHub disabling scheduled workflows in a public repository after 60 days without activity | `workflows` (other workflow files to keep enabled) |
 
 ## Usage
 
@@ -147,6 +150,126 @@ jobs:
 A required check that should keep its name, such as `Terraform Validation`,
 belongs on a gate job in the caller that `needs:` the call, because the
 called job's check is always prefixed with the caller's job id.
+
+### opentaco
+
+`opentaco.yml` runs [OpenTaco](https://opentaco.dev) (formerly Digger) in
+backendless mode: a PR gets a plan comment for each Terraform project it
+changes, and merging the PR applies them. The calling repository keeps its
+`digger.yml`, its state backend configuration, and any plan guard script that
+`digger.yml` runs. Its check reports as `<job id> / OpenTaco`.
+
+```yaml
+name: opentaco
+
+on:
+  pull_request:
+    branches: ["main"]
+    types: [opened, synchronize, reopened, closed]
+
+permissions: {}
+
+# One plan at a time per PR, and one apply at a time. Never cancel a running
+# job: a cancelled apply can leave a stale state lock.
+concurrency:
+  group: ${{ github.event.action == 'closed' && 'opentaco-apply' || format('opentaco-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: false
+
+jobs:
+  opentaco:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+      # id-token: write  # only if a provider signs in with GitHub OIDC
+    uses: chorrell/workflows/.github/workflows/opentaco.yml@v1
+    with:
+      env: |
+        TF_VAR_zone_id=${{ vars.ZONE_ID }}
+    secrets:
+      R2_STATE_ACCESS_KEY_ID: ${{ secrets.R2_STATE_ACCESS_KEY_ID }}
+      R2_STATE_SECRET_ACCESS_KEY: ${{ secrets.R2_STATE_SECRET_ACCESS_KEY }}
+      R2_STATE_ENDPOINT: ${{ secrets.R2_STATE_ENDPOINT }}
+      SECRET_ENV: |
+        CLOUDFLARE_API_TOKEN=${{ secrets.CLOUDFLARE_TOKEN }}
+```
+
+- **`env` and `SECRET_ENV`** take one `NAME=value` per line. Values can't span
+  lines, and an empty one fails the run, naming the variable. Put every secret
+  in `SECRET_ENV`, where its value is masked in the logs. Comments aren't
+  allowed inside either block.
+- **Dependabot PRs** read only Dependabot secrets, so add each secret there
+  too.
+- **`app-token-env`** is for a repository whose Terraform manages GitHub
+  repositories. It mints a token from the App in `APP_CLIENT_ID` and
+  `APP_PRIVATE_KEY`, covering all the owner's repositories, and puts it in the
+  variable you name, such as `TF_VAR_github_token`.
+- **OIDC:** the token's `workflow_ref` claim names the calling workflow, and
+  `job_workflow_ref` names this one. A trust rule on the caller's file name
+  keeps working as long as the stub keeps that name.
+- **Plan guards** get `conftest` on the `PATH`, `PLAN_GUARD_NO_CHANGES` (`true`
+  on an open Dependabot PR, whose plan should be empty to auto-merge) and
+  `PLAN_GUARD_SKIP` (`true` in drift detection). They can read the R2
+  credentials from the usual `AWS_*` variables.
+
+To keep a required check named `OpenTaco`, give the stub's job another id, such
+as `run`, and add a gate job:
+
+```yaml
+  gate:
+    name: OpenTaco
+    needs: run
+    if: ${{ always() }}
+    runs-on: ubuntu-slim
+    permissions: {}
+    steps:
+      - env:
+          RESULT: ${{ needs.run.result }}
+        run: test "$RESULT" = success
+```
+
+`opentaco-drift.yml` takes the same inputs and secrets. It never applies. It
+opens or updates one issue per drifted project, and fails if a project can't be
+planned (OpenTaco alone only logs that and passes). In a public repository, add
+`schedule-keepalive.yml` so the schedule survives 60 quiet days:
+
+```yaml
+name: opentaco-drift
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# Not opentaco.yml's group, where a queued drift run could replace an apply
+concurrency:
+  group: opentaco-drift
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    permissions:
+      actions: write
+    uses: chorrell/workflows/.github/workflows/schedule-keepalive.yml@v1
+    # with:
+    #   workflows: new-repos.yml
+
+  drift:
+    permissions:
+      contents: read
+      issues: write
+    uses: chorrell/workflows/.github/workflows/opentaco-drift.yml@v1
+    # with and secrets: as in opentaco.yml
+```
+
+Terraform's version comes from
+[`.github/terraform/Dockerfile`](.github/terraform/Dockerfile), as in
+`terraform-validate.yml`, so a bump there upgrades every caller's applies. Pass
+`terraform-version` in both stubs to hold a repository back. OpenTaco and Conftest are pinned, with checksums, in
+[`.github/actions/opentaco/action.yml`](.github/actions/opentaco/action.yml).
 
 ### pre-commit and Dependabot auto-merge
 
