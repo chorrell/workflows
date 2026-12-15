@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/chorrell/workflows/compare/v1.9.0...v1.10.0) (2026-12-15)
+
+
+### Features
+
+* **opentaco:** share the plan guard and summarize plans in one PR comment ([#33](https://github.com/chorrell/workflows/issues/33)) ([b21f247](https://github.com/chorrell/workflows/commit/b21f2472e561f4881286b6dec85cd5fa19d961ea))
+
 ## [1.9.0](https://github.com/chorrell/workflows/compare/v1.8.0...v1.9.0) (2026-12-15)
 
 
