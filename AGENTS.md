@@ -25,6 +25,10 @@ zizmor .github/
 .github/workflows/terraform-validate.yml   # Reusable: terraform fmt/init/validate + tflint for one root module
 .github/workflows/scheduled-failure-issue.yml # Reusable: open/close an issue when a scheduled run fails/recovers
 .github/workflows/terraform-plan-guard.yml  # Reusable: required check that HCP Terraform plans on Dependabot PRs have no changes
+.github/workflows/opentaco.yml       # Reusable: OpenTaco plan on PR, apply on merge, state in R2
+.github/workflows/opentaco-drift.yml # Reusable: OpenTaco drift detection, opens an issue per drifted project
+.github/workflows/schedule-keepalive.yml # Reusable: keep a public repo's scheduled workflows enabled
+.github/actions/opentaco/            # Internal composite action behind both opentaco workflows; holds their pins
 .github/workflows/ci.yml             # Self-test: calls the reusable workflows on this repo
 .github/workflows/release.yml        # release-please: release PR, vX.Y.Z tags and Releases, moves the major tag
 release-please-config.json           # release-please settings (simple release type, v-prefixed tags)
@@ -34,7 +38,7 @@ version.txt, CHANGELOG.md            # Maintained by release-please
 .github/terraform/Dockerfile         # Terraform version for terraform-validate.yml (never built; Dependabot bumps it)
 .github/tflint/Dockerfile            # TFLint version for terraform-validate.yml (never built; Dependabot bumps it)
 tests/fixtures/                      # Self-test inputs (example.sh for shell-lint, docker/ for docker-publish,
-                                     # terraform/ for terraform-validate)
+                                     # terraform/ for terraform-validate, opentaco/ for both opentaco workflows)
 ```
 
 ## Conventions
@@ -75,3 +79,10 @@ tests/fixtures/                      # Self-test inputs (example.sh for shell-li
   use `ubuntu-latest`. zizmor-action no longer needs Docker (it installs zizmor from a hash-locked wheel with pip).
 - Callers that run zizmor need `.github/zizmor.yml` with a `"chorrell/*": ref-pin` policy, or zizmor rejects the
   `@v1` reference (its default policy requires hash pinning).
+- A Dependabot bump of `diggerhq/digger` fails CI until `OPENTACO_SHA256` in `.github/actions/opentaco/action.yml` is
+  updated by hand to the new release's `digger-cli-Linux-X64` checksum. The CLI version itself is read from the action
+  pin's version comment. Conftest's version and checksum there aren't tracked by Dependabot at all.
+- `opentaco.yml` and `opentaco-drift.yml` declare no `permissions`, so their jobs get what the caller's job grants.
+  Declaring `id-token: write`, which only OIDC callers need, would make every other caller's run fail to start.
+- The self-test never runs OpenTaco's apply: `ci.yml` doesn't trigger on `closed`. Check changes that affect applies
+  in a calling repository.

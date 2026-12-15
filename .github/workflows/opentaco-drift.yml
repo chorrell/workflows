@@ -1,0 +1,88 @@
+# Reusable Terraform drift detection with OpenTaco (formerly Digger) in backendless mode. It plans every project in the
+# caller's digger.yml against the default branch and opens a GitHub issue for each one whose real infrastructure no
+# longer matches the code. It never applies anything. The run fails if a project can't be planned, which OpenTaco on
+# its own only logs.
+#
+# The caller sets the schedule and the concurrency group; see the README for the stub. The inputs and secrets are the
+# same as opentaco.yml's.
+#
+# The caller's job must grant: contents: read, issues: write, and id-token: write if its provider signs in with GitHub
+# OIDC. This file declares no permissions, because declaring id-token would force every caller to grant it.
+name: opentaco-drift
+
+on:
+  workflow_call:
+    inputs:
+      env:
+        description: NAME=value lines exported to Terraform and digger.yml's steps. Not for secrets.
+        type: string
+        default: ""
+      app-token-env:
+        description: >-
+          Environment variable to put a GitHub App installation token in, such as TF_VAR_github_token, for a
+          Terraform GitHub provider that manages the owner's repositories. Empty mints no token.
+        type: string
+        default: ""
+      config-file:
+        description: Path of the OpenTaco config. Empty uses digger.yml at the repository root.
+        type: string
+        default: ""
+      terraform-version:
+        description: >-
+          Terraform version passed to setup-terraform. Empty uses the exact version in this repository's
+          .github/terraform/Dockerfile.
+        type: string
+        default: ""
+    secrets:
+      R2_STATE_ACCESS_KEY_ID:
+        description: R2 access key ID with Object Read & Write on the state bucket
+        required: true
+      R2_STATE_SECRET_ACCESS_KEY:
+        description: Its secret access key
+        required: true
+      R2_STATE_ENDPOINT:
+        description: https://<account id>.r2.cloudflarestorage.com
+        required: true
+      SECRET_ENV:
+        description: NAME=value lines like env, for secrets such as provider tokens. Each value is masked.
+        required: false
+      APP_CLIENT_ID:
+        description: Client ID of the GitHub App for app-token-env
+        required: false
+      APP_PRIVATE_KEY:
+        description: Private key of the GitHub App for app-token-env
+        required: false
+
+jobs:
+  drift:
+    name: Drift detection
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Write access, as in opentaco.yml: a read-only token can't see every setting, so it would report false drift.
+      - name: GitHub App token
+        id: app-token
+        if: inputs.app-token-env != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}  # zizmor: ignore[github-app] it reads every repository
+          permission-administration: write
+          permission-vulnerability-alerts: write
+          permission-contents: read
+          permission-pages: read
+
+      - name: Detect drift
+        uses: $/.github/actions/opentaco
+        with:
+          mode: drift
+          config-file: ${{ inputs.config-file }}
+          terraform-version: ${{ inputs.terraform-version }}
+          env: ${{ inputs.env }}
+          secret-env: |
+            ${{ secrets.SECRET_ENV }}
+            ${{ inputs.app-token-env != '' && format('{0}={1}', inputs.app-token-env, steps.app-token.outputs.token) || '' }}
+          r2-access-key-id: ${{ secrets.R2_STATE_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_STATE_SECRET_ACCESS_KEY }}
+          r2-endpoint: ${{ secrets.R2_STATE_ENDPOINT }}

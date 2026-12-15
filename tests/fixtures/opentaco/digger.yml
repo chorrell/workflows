@@ -1,0 +1,30 @@
+# Self-test config for opentaco.yml and opentaco-drift.yml: one project with local state and no cloud credentials.
+telemetry: false
+pr_locks: false
+disable_digger_apply_comment: true
+disable_digger_apply_status_check: true
+
+projects:
+  - name: fixture
+    dir: tests/fixtures/opentaco
+    workflow: fixture
+    # Also plan when a PR changes the workflows themselves
+    include_patterns:
+      - ".github/actions/opentaco/**"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/opentaco*.yml"
+      - ".github/terraform/**"
+
+workflows:
+  fixture:
+    plan:
+      steps:
+        - init:
+          extra_args: ["-input=false"]
+        - plan:
+          extra_args: ["-input=false", "-lock=false"]
+        - run: '"$GITHUB_WORKSPACE/tests/fixtures/opentaco/check-guard-env.sh" "$DIGGER_PLANFILE"'
+    workflow_configuration:
+      on_pull_request_pushed: ["digger plan"]
+      on_pull_request_closed: ["digger unlock"]
+      on_commit_to_default: ["digger unlock"]

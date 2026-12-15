@@ -14,8 +14,13 @@ multi-ecosystem-groups:
       include: "scope"
 
 updates:
+  # "/" covers only .github/workflows, so composite actions are listed too. A
+  # diggerhq/digger bump also needs its CLI checksum updated by hand
+  # (OPENTACO_SHA256 in .github/actions/opentaco/action.yml); CI fails until then.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/*"
     patterns:
       - "*"
     multi-ecosystem-group: "tooling"
