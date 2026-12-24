@@ -71,6 +71,12 @@ jobs:
       working-directory: tests/fixtures/terraform
       lockfile-readonly: true
       validate-env: '{"TF_IN_AUTOMATION": "1"}'
+  terraform-validate-version-file:
+    # The job above tests the default version, so this one tests the file
+    uses: $/.github/workflows/terraform-validate.yml
+    with:
+      working-directory: tests/fixtures/terraform
+      terraform-version-file: tests/fixtures/.terraform-version
   opentaco:
     # Plans tests/fixtures/opentaco and comments the plan, when the PR changes it
     # or the workflow. OpenTaco acts only on PRs.
@@ -94,12 +100,14 @@ jobs:
       SECRET_ENV: |
         TF_VAR_secret=fixture-100%-value
   opentaco-drift:
-    # The fixture has nothing to drift, so this opens no issue
+    # The fixture has nothing to drift, so this opens no issue. It also tests
+    # terraform-version-file; the opentaco job above tests the default version.
     permissions:
       contents: read
       issues: write  # drift issues
     uses: $/.github/workflows/opentaco-drift.yml
     with:
+      terraform-version-file: tests/fixtures/.terraform-version
       config-file: tests/fixtures/opentaco/digger.yml
       env: |
         TF_VAR_plain=a=b c
