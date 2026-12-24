@@ -16,8 +16,8 @@ updating an action happens in one place.
 | [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Enable auto-merge on Dependabot PRs for the listed groups when every update is minor or patch | `dependency-group` (comma-separated; default `tooling`), `app-client-id`; secret `APP_PRIVATE_KEY` |
 | [`terraform-plan-guard.yml`](.github/workflows/terraform-plan-guard.yml) | Required check for Dependabot PRs in repos that apply on merge: passes only when every HCP Terraform plan has no changes | `status-prefix` (default `Terraform Cloud/`), `timeout-minutes` (default 20) |
 | [`scheduled-failure-issue.yml`](.github/workflows/scheduled-failure-issue.yml) | Open an issue assigned to the owner when a scheduled run fails; close it on the next scheduled success | `failed` (required), `assignee` (default: repository owner) |
-| [`terraform-validate.yml`](.github/workflows/terraform-validate.yml) | `terraform fmt`, `init` (no backend), `validate` and `tflint` for one root module | `working-directory` (default `.`), `terraform-version` (default: the version in [`.github/terraform/Dockerfile`](.github/terraform/Dockerfile)), `tflint-version` (default: the version in [`.github/tflint/Dockerfile`](.github/tflint/Dockerfile)), `lockfile-readonly` (default `false`), `validate-env` (JSON object) |
-| [`opentaco.yml`](.github/workflows/opentaco.yml) | Plan Terraform on PRs and apply on merge with OpenTaco, with state in Cloudflare R2 | `env`, `app-token-env`, `config-file`, `terraform-version`; secrets `R2_STATE_ACCESS_KEY_ID`, `R2_STATE_SECRET_ACCESS_KEY`, `R2_STATE_ENDPOINT` (required), `SECRET_ENV`, `APP_CLIENT_ID`, `APP_PRIVATE_KEY` |
+| [`terraform-validate.yml`](.github/workflows/terraform-validate.yml) | `terraform fmt`, `init` (no backend), `validate` and `tflint` for one root module | `working-directory` (default `.`), `terraform-version` (default: the version in [`.github/terraform/Dockerfile`](.github/terraform/Dockerfile)), `terraform-version-file`, `tflint-version` (default: the version in [`.github/tflint/Dockerfile`](.github/tflint/Dockerfile)), `lockfile-readonly` (default `false`), `validate-env` (JSON object) |
+| [`opentaco.yml`](.github/workflows/opentaco.yml) | Plan Terraform on PRs and apply on merge with OpenTaco, with state in Cloudflare R2 | `env`, `app-token-env`, `config-file`, `terraform-version`, `terraform-version-file`; secrets `R2_STATE_ACCESS_KEY_ID`, `R2_STATE_SECRET_ACCESS_KEY`, `R2_STATE_ENDPOINT` (required), `SECRET_ENV`, `APP_CLIENT_ID`, `APP_PRIVATE_KEY` |
 | [`opentaco-drift.yml`](.github/workflows/opentaco-drift.yml) | Plan every OpenTaco project and open an issue for each one that has drifted | same as `opentaco.yml` |
 | [`schedule-keepalive.yml`](.github/workflows/schedule-keepalive.yml) | Stop GitHub disabling scheduled workflows in a public repository after 60 days without activity | `workflows` (other workflow files to keep enabled) |
 
@@ -129,6 +129,12 @@ commit the caller's `@v1` resolves to. The file is never built; it exists so
 Dependabot's `docker` ecosystem bumps the version in the `tooling` group, and
 the self-test runs the new version before it merges. Pass `terraform-version`
 (for example `latest` or `~> 1.17`) to override it.
+
+To keep the version in one file of the calling repository, pass
+`terraform-version-file`, such as `.terraform-version`. The path is relative to
+the repository root, and the file must hold one exact version, such as
+`1.17.3`. The OpenTaco workflows have the same input, and mise, tenv and tfenv
+can read the same file. If you also pass `terraform-version`, it has priority.
 
 TFLint works the same way, from
 [`.github/tflint/Dockerfile`](.github/tflint/Dockerfile), with
@@ -294,7 +300,9 @@ jobs:
 Terraform's version comes from
 [`.github/terraform/Dockerfile`](.github/terraform/Dockerfile), as in
 `terraform-validate.yml`, so a bump there upgrades every caller's applies. Pass
-`terraform-version` in both stubs to hold a repository back. OpenTaco and Conftest are pinned, with checksums, in
+`terraform-version-file` (refer to [terraform-validate](#terraform-validate)) or
+`terraform-version` in both stubs to hold a repository back. With a file, add it
+to `include_patterns` in `digger.yml`, so that a new version makes a plan. OpenTaco and Conftest are pinned, with checksums, in
 [`.github/actions/opentaco/action.yml`](.github/actions/opentaco/action.yml).
 
 ### pre-commit and Dependabot auto-merge

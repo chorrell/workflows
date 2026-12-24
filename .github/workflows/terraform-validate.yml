@@ -5,7 +5,8 @@
 # By default the Terraform version is the exact tag in this repository's
 # .github/terraform/Dockerfile, read at the commit that defines this job, so
 # Dependabot's bump of that tag is also the Terraform upgrade, and the version
-# doesn't float at run time. TFLint works the same way, from
+# doesn't float at run time. With terraform-version-file, the version comes from
+# a file in the calling repository instead. TFLint works the same way, from
 # .github/tflint/Dockerfile, and its download is checked against the release's
 # checksums.txt, which gh release verify-asset first checks against the
 # release's attestation.
@@ -23,6 +24,12 @@ on:
           Terraform version or constraint passed to setup-terraform, such as
           latest. Empty uses the exact version in this repository's
           .github/terraform/Dockerfile.
+        type: string
+        default: ""
+      terraform-version-file:
+        description: >-
+          File in the calling repository that holds one exact Terraform version, such as .terraform-version. The path
+          is relative to the repository root. terraform-version has priority over it.
         type: string
         default: ""
       tflint-version:
@@ -72,7 +79,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
+          VERSION_FILE: ${{ inputs.terraform-version-file }}
         run: |
+          if [ -n "$VERSION_FILE" ]; then
+            version=$(cat "$GITHUB_WORKSPACE/$VERSION_FILE")
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::$VERSION_FILE must hold one exact Terraform version, such as 1.17.3"
+              exit 1
+            fi
+            echo "Terraform $version from $VERSION_FILE"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           dockerfile=$(gh api -H "Accept: application/vnd.github.raw" \
             "repos/$WORKFLOW_REPOSITORY/contents/.github/terraform/Dockerfile?ref=$WORKFLOW_SHA")
           version=$(printf '%s\n' "$dockerfile" |

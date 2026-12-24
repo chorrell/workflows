@@ -33,6 +33,12 @@ on:
           .github/terraform/Dockerfile.
         type: string
         default: ""
+      terraform-version-file:
+        description: >-
+          File in the calling repository that holds one exact Terraform version, such as .terraform-version. The path
+          is relative to the repository root. terraform-version has priority over it.
+        type: string
+        default: ""
     secrets:
       R2_STATE_ACCESS_KEY_ID:
         description: R2 access key ID with Object Read & Write on the state bucket
@@ -81,6 +87,7 @@ jobs:
           mode: run
           config-file: ${{ inputs.config-file }}
           terraform-version: ${{ inputs.terraform-version }}
+          terraform-version-file: ${{ inputs.terraform-version-file }}
           env: ${{ inputs.env }}
           secret-env: |
             ${{ secrets.SECRET_ENV }}
