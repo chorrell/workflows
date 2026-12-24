@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/chorrell/workflows/compare/v1.10.0...v1.11.0) (2026-12-24)
+
+
+### Features
+
+* **terraform:** read the Terraform version from a file in the caller ([#35](https://github.com/chorrell/workflows/issues/35)) ([8988af7](https://github.com/chorrell/workflows/commit/8988af7fbda337407813bd749460eb13fe9ebc92))
+
 ## [1.10.0](https://github.com/chorrell/workflows/compare/v1.9.0...v1.10.0) (2026-12-15)
 
 
